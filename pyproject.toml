@@ -1,0 +1,12 @@
+[project]
+name = "systemehd-emulator"
+version = "0.1.0"
+description = "BACnet/IP-эмулятор контроллера SystemeHD HD1407"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]

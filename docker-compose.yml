@@ -1,0 +1,15 @@
+# Клиент ходит на IP этой машины, UDP 47808.
+# Широковещательный Who-Is до контейнера не доходит.
+services:
+  hd1407:
+    build: .
+    container_name: systemhd-hd1407
+    ports:
+      - "47808:47808/udp"
+    environment:
+      BACNET_DEVICE_INSTANCE: "1407"
+      BACNET_DEVICE_NAME: HD1407
+      BACNET_VENDOR_ID: "0"
+      BACNET_PORT: "47808"
+      BACNET_HEADLESS: "1"
+    restart: unless-stopped
