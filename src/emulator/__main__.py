@@ -17,20 +17,28 @@ def main() -> None:
     )
     port = int(os.environ.get("BACNET_PORT", "47808"))
     bind = os.environ.get("BACNET_BIND", "0.0.0.0")
+    gateway = _gateway()
     if os.environ.get("BACNET_HEADLESS") == "1":
-        asyncio.run(serve(device, bind, port))
+        asyncio.run(serve(device, bind, port, gateway))
         return
-    _run_window(device, bind, port)
+    _run_window(device, bind, port, gateway)
 
 
-def _run_window(device: Device, bind: str, port: int) -> None:
+def _gateway() -> tuple[str, int] | None:
+    host = os.environ.get("BACNET_GATEWAY_HOST", "").strip()
+    if not host:
+        return None
+    return host, int(os.environ.get("BACNET_GATEWAY_PORT", "47809"))
+
+
+def _run_window(device: Device, bind: str, port: int, gateway: tuple[str, int] | None) -> None:
     import tkinter as tk
     from tkinter import messagebox
 
     from .ui import Window
 
     try:
-        server = UdpServer(device, bind, port)
+        server = UdpServer(device, bind, port, gateway)
         server.start()
     except OSError:
         root = tk.Tk()

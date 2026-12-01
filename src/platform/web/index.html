@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Systeme Platform</title>
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; font: 15px "Segoe UI", sans-serif; background: #e7edf2; color: #1b2836; }
+    header { background: #14324c; color: #fff; padding: 18px 24px 14px; }
+    header h1 { margin: 0; font-size: 22px; font-weight: 650; }
+    header p { margin: 6px 0 0; color: #c5d4e2; }
+    .modes { display: flex; gap: 8px; padding: 14px 24px 0; }
+    .modes button { border: 1px solid #9aafc2; background: #fff; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+    .modes button.active { background: #14324c; color: #fff; border-color: #14324c; }
+    main { display: grid; grid-template-columns: 1fr; gap: 16px; padding: 16px 24px 24px; max-width: 920px; }
+    section { background: #fff; border-radius: 8px; padding: 16px; min-width: 0; }
+    h2 { margin: 0 0 8px; font-size: 18px; }
+    .meta { color: #52667a; margin-bottom: 12px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #e1e8ee; vertical-align: middle; }
+    th { color: #52667a; font-weight: 600; }
+    input[type="number"] { width: 72px; padding: 4px 6px; }
+    button.tiny { margin-left: 6px; }
+    pre { margin: 0; white-space: pre-wrap; font: 13px Consolas, monospace; min-height: 4em; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Systeme Platform</h1>
+    <p>Диспетчеризация. С Dominion напрямую или через шлюз System HD.</p>
+  </header>
+  <div class="modes">
+    <button id="mode-direct" type="button">Напрямую, без System HD</button>
+    <button id="mode-hd" type="button">Через System HD</button>
+  </div>
+  <main>
+    <section>
+      <h2>Точки</h2>
+      <div class="meta" id="self-meta"></div>
+      <table>
+        <thead><tr><th>Точка</th><th>Объект</th><th>Значение</th><th></th></tr></thead>
+        <tbody id="self-rows"></tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Журнал</h2>
+      <pre id="log"></pre>
+    </section>
+  </main>
+  <script>
+    const codes = {2: "AV", 5: "BV"};
+    let shape = "";
+
+    document.getElementById("mode-direct").onclick = () => setMode("direct");
+    document.getElementById("mode-hd").onclick = () => setMode("hd");
+
+    function setMode(mode) {
+      fetch("/api/mode", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({mode})})
+        .then(refresh);
+    }
+
+    function refresh() {
+      return fetch("/api/state").then((response) => response.json()).then(render);
+    }
+
+    function render(state) {
+      document.getElementById("mode-direct").classList.toggle("active", state.mode === "direct");
+      document.getElementById("mode-hd").classList.toggle("active", state.mode === "hd");
+      const self = state.self;
+      const gate = state.hd.online ? "шлюз System HD на связи" : "шлюз System HD молчит";
+      const path = state.mode === "hd" ? "через шлюз System HD" : "напрямую";
+      document.getElementById("self-meta").textContent =
+        self.name + ", device " + self.instance + ", UDP " + self.port + ". Обмен: " + path + ". " + gate;
+      const next = JSON.stringify(self.points.map(keyOf));
+      if (next !== shape) {
+        shape = next;
+        fill(document.getElementById("self-rows"), self.points);
+      }
+      paint(self.points);
+      document.getElementById("log").textContent = state.log.join("\n");
+    }
+
+    function keyOf(point) {
+      return point.objectType + ":" + point.instance + ":" + point.name;
+    }
+
+    function fill(body, points) {
+      body.replaceChildren();
+      for (const point of points) {
+        const row = document.createElement("tr");
+        const name = document.createElement("td");
+        name.textContent = point.name;
+        const objectCell = document.createElement("td");
+        objectCell.textContent = (codes[point.objectType] || point.objectType) + " " + point.instance;
+        const value = document.createElement("td");
+        value.dataset.ref = point.objectType + "-" + point.instance;
+        const edit = document.createElement("td");
+        const input = document.createElement("input");
+        input.type = "number";
+        input.step = point.analog ? "0.1" : "1";
+        input.value = point.analog ? Number(point.value).toFixed(1) : String(point.value);
+        const button = document.createElement("button");
+        button.className = "tiny";
+        button.type = "button";
+        button.textContent = "Записать";
+        button.onclick = () => write(point, input.value);
+        edit.append(input, button);
+        row.append(name, objectCell, value, edit);
+        body.append(row);
+      }
+    }
+
+    function paint(points) {
+      for (const point of points) {
+        const cell = document.querySelector('[data-ref="' + point.objectType + "-" + point.instance + '"]');
+        if (!cell) continue;
+        cell.textContent = point.analog ? Number(point.value).toFixed(1) : (Number(point.value) ? "вкл" : "выкл");
+      }
+    }
+
+    function write(point, raw) {
+      fetch("/api/write", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          target: "self",
+          objectType: point.objectType,
+          instance: point.instance,
+          value: Number(raw),
+          analog: point.analog
+        })
+      }).then((response) => {
+        if (!response.ok) return response.text().then((text) => alert(text));
+        return refresh();
+      });
+    }
+
+    refresh();
+    setInterval(refresh, 1000);
+  </script>
+</body>
+</html>

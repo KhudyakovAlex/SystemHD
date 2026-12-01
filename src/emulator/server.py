@@ -92,17 +92,27 @@ def _respond(device: Device, packet: bytes) -> bytes | None:
         return encode_error(invoke_id, service, 2, 9)
 
 
-async def open_server(device: Device, bind: str, port: int) -> asyncio.DatagramTransport:
+async def open_server(
+    device: Device,
+    bind: str,
+    port: int,
+    gateway: tuple[str, int] | None = None,
+) -> asyncio.DatagramTransport:
     loop = asyncio.get_running_loop()
     transport, _protocol = await loop.create_datagram_endpoint(
-        lambda: _Protocol(device),
+        lambda: _Protocol(device, gateway),
         local_addr=(bind, port),
     )
     return transport
 
 
-async def serve(device: Device, bind: str, port: int) -> None:
-    transport = await open_server(device, bind, port)
+async def serve(
+    device: Device,
+    bind: str,
+    port: int,
+    gateway: tuple[str, int] | None = None,
+) -> None:
+    transport = await open_server(device, bind, port, gateway)
     sockname = transport.get_extra_info("sockname")
     log.info(
         "HD1407 %s instance %s слушает udp %s:%s, точек %s",
@@ -119,10 +129,17 @@ async def serve(device: Device, bind: str, port: int) -> None:
 
 
 class UdpServer:
-    def __init__(self, device: Device, bind: str, port: int) -> None:
+    def __init__(
+        self,
+        device: Device,
+        bind: str,
+        port: int,
+        gateway: tuple[str, int] | None = None,
+    ) -> None:
         self.device = device
         self.bind = bind
         self.port = port
+        self.gateway = gateway
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self._run, name="bacnet", daemon=True)
         self.ready = threading.Event()
@@ -146,7 +163,7 @@ class UdpServer:
         asyncio.set_event_loop(self.loop)
         try:
             self.transport = self.loop.run_until_complete(
-                open_server(self.device, self.bind, self.port)
+                open_server(self.device, self.bind, self.port, self.gateway)
             )
         except Exception as exc:
             self.error = exc
@@ -159,8 +176,9 @@ class UdpServer:
 
 
 class _Protocol(asyncio.DatagramProtocol):
-    def __init__(self, device: Device) -> None:
+    def __init__(self, device: Device, gateway: tuple[str, int] | None = None) -> None:
         self.device = device
+        self.gateway = gateway
         self.transport: asyncio.DatagramTransport | None = None
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
@@ -168,17 +186,65 @@ class _Protocol(asyncio.DatagramProtocol):
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
         try:
-            reply = respond(self.device, data, peer=addr[0])
+            if self.gateway and _who_is_packet(data):
+                self._send(respond(self.device, data, peer=addr[0]), addr)
+                self._send(_relay(self.gateway, data), addr)
+                return
+            if self.gateway and _for_upstream(self.device, data):
+                reply = _relay(self.gateway, data)
+                if reply is None:
+                    reply = respond(self.device, data, peer=addr[0])
+                self._send(reply, addr)
+                return
+            self._send(respond(self.device, data, peer=addr[0]), addr)
         except Exception:
             log.exception("сбой на пакете от %s:%s", addr[0], addr[1])
-            return
+
+    def _send(self, reply: bytes | None, addr: tuple[str, int]) -> None:
         if reply is None or self.transport is None:
             return
         self.transport.sendto(reply, addr)
-        log.info("%s:%s %s", addr[0], addr[1], _label(data))
 
     def error_received(self, exc: Exception) -> None:
         log.warning("udp: %s", exc)
+
+
+def _who_is_packet(packet: bytes) -> bool:
+    apdu = extract_apdu(packet)
+    return bool(apdu) and apdu[0] >> 4 == 1 and len(apdu) > 1 and apdu[1] == WHO_IS
+
+
+def _for_upstream(device: Device, packet: bytes) -> bool:
+    apdu = extract_apdu(packet)
+    if not apdu or apdu[0] >> 4 != 0 or len(apdu) < 4:
+        return False
+    try:
+        if apdu[3] == READ_PROPERTY:
+            object_type, instance, _property_id, _index = _read_target(apdu)
+        elif apdu[3] == WRITE_PROPERTY:
+            object_type, instance, *_rest = _write_args(apdu)
+        else:
+            return False
+    except DecodeError:
+        return False
+    if object_type == 8 and instance == device.instance:
+        return False
+    return (object_type, instance) not in device.points
+
+
+def _relay(gateway: tuple[str, int], packet: bytes) -> bytes | None:
+    import socket
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(0.4)
+    try:
+        sock.sendto(packet, gateway)
+        data, _addr = sock.recvfrom(4096)
+        return data
+    except OSError:
+        return None
+    finally:
+        sock.close()
 
 
 def _who_is(device: Device, apdu: bytes) -> bytes | None:

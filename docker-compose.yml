@@ -12,4 +12,24 @@ services:
       BACNET_VENDOR_ID: "0"
       BACNET_PORT: "47808"
       BACNET_HEADLESS: "1"
+      BACNET_GATEWAY_HOST: platform
+      BACNET_GATEWAY_PORT: "47809"
+    restart: unless-stopped
+  platform:
+    build:
+      context: .
+      dockerfile: Dockerfile.platform
+    container_name: systemhd-platform
+    ports:
+      - "8080:8080"
+      - "47809:47809/udp"
+    environment:
+      PLATFORM_HTTP_PORT: "8080"
+      PLATFORM_BACNET_PORT: "47809"
+      PLATFORM_DEVICE_INSTANCE: "7001"
+      PLATFORM_DEVICE_NAME: "Systeme Platform"
+      PLATFORM_HD_HOST: hd1407
+      PLATFORM_HD_PORT: "47808"
+    depends_on:
+      - hd1407
     restart: unless-stopped

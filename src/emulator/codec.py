@@ -225,11 +225,25 @@ def _decode_application(tag: int, raw: bytes) -> tuple[str, object]:
         return "signed", int.from_bytes(raw, "big", signed=True)
     if tag == 4 and len(raw) == 4:
         return "real", struct.unpack(">f", raw)[0]
+    if tag == 7:
+        return "character-string", _character_string(raw)
     if tag == 9:
         return "enumerated", int.from_bytes(raw, "big")
     if tag == 12 and len(raw) == 4:
         return "object-identifier", object_id_parts(raw)
     raise DecodeError(f"тег {tag}")
+
+
+def _character_string(raw: bytes) -> str:
+    if not raw:
+        return ""
+    charset = raw[0]
+    text = raw[1:]
+    if charset == 0:
+        return text.decode("utf-8", errors="replace")
+    if charset == 4:
+        return text.decode("utf-16-be", errors="replace")
+    return text.decode("latin-1", errors="replace")
 
 
 def _application(tag: int, raw: bytes) -> bytes:
