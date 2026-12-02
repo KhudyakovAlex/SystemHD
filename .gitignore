@@ -4,3 +4,4 @@ __pycache__/
 .venv/
 emulator-ui.log
 emulator-ui.err
+.env

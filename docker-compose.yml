@@ -33,3 +33,18 @@ services:
     depends_on:
       - hd1407
     restart: unless-stopped
+  rapida:
+    build:
+      context: .
+      dockerfile: Dockerfile.rapida
+    container_name: systemhd-rapida
+    ports:
+      - "8081:8081"
+      - "1884:1884"
+    env_file:
+      - .env
+    environment:
+      RAPIDA_HTTP_PORT: "8081"
+      RAPIDA_MQTT_PORT: "1884"
+      RAPIDA_NAME: "AWADA RAPIDA"
+    restart: unless-stopped

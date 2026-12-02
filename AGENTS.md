@@ -64,9 +64,20 @@ docker compose up --build -d
 
 На ВДНХ в здании стоят отдельные полевые контроллеры AWADA RAPIDA. Все они работают с одним сервером Dominion по MQTT. Сервер Dominion работает с System Platform по BACnet.
 
+Продакшн на объекте: реальные контроллеры AWADA RAPIDA с реальными светильниками, сервер Dominion на этом же объекте, реальные System Platform и System HD.
+
+Разработка: реальные контроллеры RAPIDA на объекте с реальными светильниками. Сервер Dominion работает с ними по MQTT. Плюс местный виртуальный эмулятор RAPIDA. Сервер Dominion локальный, в нашем контейнере. System Platform и System HD — эмуляторы.
+
 Сейчас в коде другое: свои точки AV Уставка, AV Факт, BV Команда, BV Готовность. Напрямую Dominion ходит на UDP 47809, device 7001. Через шлюз те же запросы на UDP 47808. Контроллер отвечает за свои клеммы, чужие объекты отдаёт платформе. В контейнере это `BACNET_GATEWAY_HOST`.
 
 Веб: http://127.0.0.1:8080. Контейнер `systemhd-platform` в том же `docker compose`.
+
+## AWADA RAPIDA
+
+Два варианта одного MQTT-канала. REST-прокси других проектов сюда не переносить. Логин и пароль обоих — `MQTT_LOGIN` и `MQTT_PASSWORD` из `.env`.
+
+1. Реальный контроллер на объекте, светильники настоящие. Порт `1883`. Известный адрес: `10.13.41.81`. Проект `3687`. Дерево большое: тысячи `DimmingLight`, ветки `Bus/Dump|Send|State/Rapida/0/Dali`, `Spread/State/3687/Hardware/Dali/.../DaliDimmer/.../Tuning`, `Spread/State/3687/Equipment/DimmingLight/...`, `Project/3687/Local/Equipment/...`, `Location`, `File/*.json`, `Header`. Срез retained на этом кончился, список не полный.
+2. Виртуальный эмулятор, `src/rapida`. Полевой контроллер, не клеммы HD и не точки платформы. Контейнер `systemhd-rapida`. Порт `1884`: `1883` на этой машине занят. Веб: http://127.0.0.1:8081. Проект `1`, десять светильников. Состояние: `Spread/State/1/Equipment/DimmingLight/{1…10}/BrightnessLevel` и `.../On`, значение `{"value": ...}`. Команда: `Spread/Set/1/Equipment/DimmingLight/{id}/BrightnessLevel`. Рядом `Project/1/Local/...`, `Spread/State/1/Hardware/Dali/.../Tuning`, `Bus/State/Rapida/0/Dali/.../Status`, освещённость и присутствие.
 
 Проверка: `python -m pytest`.
 

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWADA RAPIDA</title>
+  <style>
+    body { margin: 0; font: 15px "Segoe UI", sans-serif; background: #e7edf2; color: #1b2836; }
+    header { background: #14324c; color: #fff; padding: 18px 24px 14px; }
+    header h1 { margin: 0; font-size: 22px; }
+    header p { margin: 6px 0 0; color: #c5d4e2; }
+    main { display: grid; gap: 16px; padding: 16px 24px 24px; max-width: 980px; }
+    section { background: #fff; border-radius: 8px; padding: 16px; }
+    h2 { margin: 0 0 8px; font-size: 18px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #e1e8ee; }
+    th { color: #52667a; }
+    button, input[type="number"] { border: 1px solid #9aafc2; background: #fff; border-radius: 6px; padding: 4px 10px; }
+    button { cursor: pointer; }
+    pre { margin: 0; white-space: pre-wrap; font: 13px Consolas, monospace; min-height: 4em; }
+    .topic { color: #52667a; font: 12px Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AWADA RAPIDA</h1>
+    <p>Локальный брокер MQTT. Десять светильников, дерево топиков как на объекте.</p>
+  </header>
+  <main>
+    <section>
+      <h2>Светильники</h2>
+      <table>
+        <thead><tr><th>Имя</th><th>Яркость</th><th>Питание</th><th></th></tr></thead>
+        <tbody id="lights"></tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Датчики</h2>
+      <table>
+        <thead><tr><th>Имя</th><th>Значение</th><th></th></tr></thead>
+        <tbody id="sensors"></tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Журнал</h2>
+      <pre id="log"></pre>
+    </section>
+  </main>
+  <script>
+    let lightShape = "";
+    let sensorShape = "";
+
+    function refresh() {
+      return fetch("/api/state").then((response) => response.json()).then(render);
+    }
+
+    function render(state) {
+      const lights = document.getElementById("lights");
+      const nextLights = JSON.stringify(state.lights.map((item) => item.id));
+      if (nextLights !== lightShape) {
+        lightShape = nextLights;
+        lights.replaceChildren();
+        for (const item of state.lights) {
+          const row = document.createElement("tr");
+          const name = document.createElement("td");
+          name.textContent = item.name;
+          const level = document.createElement("td");
+          const slider = document.createElement("input");
+          slider.type = "range";
+          slider.min = "0";
+          slider.max = "100";
+          slider.dataset.light = String(item.id);
+          slider.oninput = () => {
+            const cell = document.querySelector('[data-level="' + item.id + '"]');
+            if (cell) cell.textContent = slider.value;
+          };
+          slider.onchange = () => post("/api/light", {id: item.id, brightness: Number(slider.value)});
+          const text = document.createElement("span");
+          text.dataset.level = String(item.id);
+          level.append(slider, text);
+          const power = document.createElement("td");
+          power.dataset.power = String(item.id);
+          const edit = document.createElement("td");
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = "Переключить";
+          button.onclick = () => toggle(item.id);
+          edit.append(button);
+          row.append(name, level, power, edit);
+          lights.append(row);
+        }
+      }
+      for (const item of state.lights) {
+        const slider = document.querySelector('input[data-light="' + item.id + '"]');
+        const text = document.querySelector('[data-level="' + item.id + '"]');
+        const power = document.querySelector('[data-power="' + item.id + '"]');
+        if (slider && document.activeElement !== slider) slider.value = String(item.brightness);
+        if (text && document.activeElement !== slider) text.textContent = " " + item.brightness;
+        if (power) power.textContent = item.on ? "вкл" : "выкл";
+      }
+      const sensors = document.getElementById("sensors");
+      const nextSensors = JSON.stringify(state.sensors.map((item) => item.kind));
+      if (nextSensors !== sensorShape) {
+        sensorShape = nextSensors;
+        sensors.replaceChildren();
+        for (const item of state.sensors) {
+          const row = document.createElement("tr");
+          const name = document.createElement("td");
+          name.textContent = item.name;
+          const value = document.createElement("td");
+          value.dataset.sensor = item.kind;
+          const edit = document.createElement("td");
+          if (item.kind === "lux") {
+            const input = document.createElement("input");
+            input.type = "number";
+            input.min = "0";
+            input.max = "10000";
+            input.dataset.lux = "1";
+            input.onchange = () => post("/api/sensor", {kind: "lux", value: Number(input.value)});
+            edit.append(input);
+          } else {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = "Переключить";
+            button.onclick = () => togglePresence();
+            edit.append(button);
+          }
+          row.append(name, value, edit);
+          sensors.append(row);
+        }
+      }
+      for (const item of state.sensors) {
+        const cell = document.querySelector('[data-sensor="' + item.kind + '"]');
+        if (!cell) continue;
+        cell.textContent = item.kind === "presence" ? (item.value ? "да" : "нет") : String(item.value);
+        if (item.kind === "lux") {
+          const input = document.querySelector("[data-lux]");
+          if (input && document.activeElement !== input) input.value = String(item.value);
+        }
+      }
+      document.getElementById("log").textContent = state.log.join("\n");
+    }
+
+    function post(path, body) {
+      return fetch(path, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body)
+      }).then(refresh);
+    }
+
+    function toggle(id) {
+      fetch("/api/state").then((response) => response.json()).then((state) => {
+        const item = state.lights.find((row) => row.id === id);
+        return post("/api/light", {id: id, on: !(item && item.on)});
+      });
+    }
+
+    function togglePresence() {
+      fetch("/api/state").then((response) => response.json()).then((state) => {
+        const item = state.sensors.find((row) => row.kind === "presence");
+        return post("/api/sensor", {kind: "presence", value: !(item && item.value)});
+      });
+    }
+
+    refresh();
+    setInterval(refresh, 1000);
+  </script>
+</body>
+</html>
